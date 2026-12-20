@@ -24,7 +24,7 @@ $('import').onclick=async()=>{try{if(!$('csv').files[0])throw Error('Choose a CS
 $('clear').onclick=()=>{rows=[];$('csv').value='';$('message').textContent='Data cleared.';render()};$('metric').onchange=draw;window.onresize=draw;
 $('template').onclick=()=>{let blob=new Blob([fields.join(',')+'\n2026-09-10,CHI,230,2,19,28,1,12\n'],{type:'text/csv'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='nfl-game-log-template.csv';a.click();URL.revokeObjectURL(a.href)};
 
-const RELEASE='https://github.com/nflverse/nflverse-data/releases/download/';
+const DATA_BASE='./data/';
 let leagueRows=[],leaguePage=0,leagueTotal=0,leagueCache={},playerStatsRows=[],playerDirectory=[];
 function parseLeagueCSV(text){
  const lines=[];let row=[],field='',quoted=false;
@@ -77,7 +77,7 @@ function renderSelectedPlayer(source){
 $('player').addEventListener('change',()=>{if(playerStatsRows.length)renderSelectedPlayer(playerStatsRows)});
 async function loadPlayerDirectory(){
  try{
-  const data=await getLeagueCSV('players',RELEASE+'players/players.csv');
+  const data=await getLeagueCSV('players',DATA_BASE+'players.csv');
   playerDirectory=data;
   const active=data.filter(p=>String(p.status||'').toUpperCase()==='ACT');
   const rest=data.filter(p=>String(p.status||'').toUpperCase()!=='ACT');
@@ -93,14 +93,14 @@ async function loadLeague(){
  try{
   let data=[];
   if(type==='players'){
-   data=await getLeagueCSV('players',RELEASE+'players/players.csv');
+   data=await getLeagueCSV('players',DATA_BASE+'players.csv');
   }else if(type==='games'){
-   data=await getLeagueCSV('schedules',RELEASE+'schedules/games.csv');
+   data=await getLeagueCSV('schedules',DATA_BASE+'games.csv');
    data=filterSeason(data,season);
   }else if(type==='team'){
-   data=await getLeagueCSV('team-'+season,RELEASE+'stats_team/stats_team_week_'+season+'.csv');
+   data=await getLeagueCSV('team-'+season,DATA_BASE+'stats_team_week_'+season+'.csv');
   }else{
-   data=await getLeagueCSV('player-stats-'+season,RELEASE+'stats_player/stats_player_week_'+season+'.csv');
+   data=await getLeagueCSV('player-stats-'+season,DATA_BASE+'stats_player_week_'+season+'.csv');
    const groups={passing:['player_display_name','player_name','position','team','season','week','season_type','opponent_team','completions','attempts','passing_yards','passing_tds','passing_interceptions','sacks_suffered','passing_epa','rushing_yards','rushing_tds','rushing_epa','receiving_yards','receiving_tds','receptions','targets','receiving_epa'],rushing:['player_display_name','player_name','position','team','season','week','opponent_team','carries','rushing_yards','rushing_tds','rushing_epa'],receiving:['player_display_name','player_name','position','team','season','week','opponent_team','targets','receptions','receiving_yards','receiving_tds','receiving_epa']};
    const allowed=groups[type];data=data.map(r=>Object.fromEntries(allowed.filter(k=>k in r).map(k=>[k,r[k]])));
   }
