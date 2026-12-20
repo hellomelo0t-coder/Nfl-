@@ -1,0 +1,47 @@
+name: Refresh NFL data
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "30 12 * * *"
+  push:
+    branches: [main]
+    paths:
+      - "index.html"
+      - ".github/workflows/update-nfl-data.yml"
+permissions:
+  contents: write
+concurrency:
+  group: nfl-data-refresh
+  cancel-in-progress: false
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Download current NFL datasets
+        shell: bash
+        run: |
+          set -euo pipefail
+          YEAR="$(date -u +%Y)"
+          mkdir -p data
+          curl -fL --retry 3 "https://github.com/nflverse/nflverse-data/releases/download/players/players.csv" -o data/players.csv
+          curl -fL --retry 3 "https://github.com/nflverse/nflverse-data/releases/download/schedules/games.csv" -o data/games.csv
+          for SEASON in $(seq "$((YEAR-4))" "$YEAR"); do
+            curl -fL --retry 3 "https://github.com/nflverse/nflverse-data/releases/download/stats_player/stats_player_week_${SEASON}.csv" -o "data/stats_player_week_${SEASON}.csv"
+            curl -fL --retry 3 "https://github.com/nflverse/nflverse-data/releases/download/stats_team/stats_team_week_${SEASON}.csv" -o "data/stats_team_week_${SEASON}.csv"
+          done
+          test -s data/players.csv
+          test -s data/games.csv
+          test -s "data/stats_player_week_${YEAR}.csv"
+      - name: Commit refreshed data
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/*.csv
+          if git diff --cached --quiet; then
+            echo "NFL datasets are already current."
+          else
+            git commit -m "Refresh NFL datasets"
+            git push
+          fi
