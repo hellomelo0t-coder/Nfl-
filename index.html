@@ -9,10 +9,10 @@
 <section class="section card" id="leagueData"><h2>Full NFL data explorer <span class="sub">· league-wide players, teams and games</span></h2>
 <div class="toolbar"><label>Data</label><select id="dataType"><option value="players">Players</option><option value="passing" selected>Passing stats</option><option value="rushing">Rushing stats</option><option value="receiving">Receiving stats</option><option value="games">Games & results</option><option value="team">Team stats</option></select><label>Season</label><input id="season" type="number" value="2026" min="1999" max="2100" style="width:100px"><label>Team</label><input id="teamFilter" placeholder="All teams (e.g. GB)" maxlength="3" style="width:120px"><label>Search player</label><input id="dataSearch" placeholder="Player name" style="min-width:140px;flex:1"><button class="primary" id="loadLeague">Load data</button></div>
 <div class="toolbar"><button id="prevPage">Previous</button><span class="sub" id="pageInfo">Page 1</span><button id="nextPage">Next</button><span class="pill" id="apiStatus">NOT LOADED</span></div>
-<div class="tablewrap"><table><thead id="leagueHead"></thead><tbody id="leagueBody"><tr><td><div class="empty">Choose a category and tap Load data.</div></td></tr></tbody></table></div>
+<div class="tablewrap"><table><thead id="leagueHead"></thead><tbody id="leagueBody"><tr><td><div class="empty">Loading current-season player statistics…</div></td></tr></tbody></table></div>
 <div class="note">Public nflverse-backed community data. Historical play-by-play coverage begins in 1999; game results extend further back. Refresh timing and available fields vary. This is not an official NFL feed.</div></section>
 <section class="section card"><h2>Import player game data</h2><p class="sub">Upload a CSV with one row per game. Calculations and graphs run locally in your browser.</p><div class="upload"><input type="file" id="csv" accept=".csv,text/csv"><button class="primary" id="import">Import CSV</button><button id="template">Download CSV template</button><button id="clear">Clear data</button></div><div class="note">Required headers: date, opponent, pass_yds, pass_td, pass_cmp, pass_att, interceptions, rush_yds. Optional: player. Example row: 2026-09-10,CHI,230,2,19,28,1,12</div><div class="note" id="message" role="status"></div></section>
-<div class="note">Analytics only. Data must be supplied through CSV; this version does not claim a live Yahoo Sports or NFL feed and does not generate betting picks.</div></main>
+<div class="note">NFL statistics are loaded from the public nflverse data releases. Player game logs and averages populate automatically when the passing dataset is loaded. CSV import remains available for custom data.</div></main>
 <script>
 const $=id=>document.getElementById(id);let rows=[];const fields=['date','opponent','pass_yds','pass_td','pass_cmp','pass_att','interceptions','rush_yds'];
 function parseCSV(s){let lines=s.trim().split(/\r?\n/);if(lines.length<2)throw Error('CSV needs a header and at least one game.');let h=lines.shift().split(',').map(x=>x.trim().toLowerCase());for(let f of fields)if(!h.includes(f))throw Error('Missing column: '+f);return lines.map(line=>{let c=line.split(','),o={};h.forEach((k,i)=>o[k]=(c[i]||'').trim());fields.slice(2).forEach(k=>{o[k]=Number(o[k]);if(!Number.isFinite(o[k]))throw Error('Invalid number in '+k)});return o}).sort((a,b)=>a.date.localeCompare(b.date))}
@@ -45,6 +45,22 @@ async function getLeagueCSV(key,url){
  const data=parseLeagueCSV(await res.text());leagueCache[key]=data;return data;
 }
 function filterSeason(rows,season){return rows.filter(r=>String(r.season??r.season_year??'')===String(season))}
+function renderSelectedPlayer(source){
+ const wanted=$('player').value.trim().toLowerCase();
+ if(!wanted)return;
+ const matches=source.filter(r=>String(r.player_display_name||r.player_name||'').toLowerCase().includes(wanted));
+ const selected=matches.filter(r=>String(r.season_type||'REG').toUpperCase()!=='PRE').sort((a,b)=>Number(a.week)-Number(b.week));
+ rows=selected.slice(-10).map(r=>({
+  date:'Week '+r.week,opponent:r.opponent_team||'—',
+  pass_yds:Number(r.passing_yards)||0,pass_td:Number(r.passing_tds)||0,
+  pass_cmp:Number(r.completions)||0,pass_att:Number(r.attempts)||0,
+  interceptions:Number(r.passing_interceptions)||0,rush_yds:Number(r.rushing_yards)||0
+ }));
+ render();
+ $('chartNote').textContent=rows.length?'Showing '+rows.length+' latest NFL game records for '+(selected[0]?.player_display_name||$('player').value)+'.':'No matching player games in this season. Check spelling or change season.';
+ $('badge').textContent=rows.length+' REAL GAMES';
+}
+$('player').addEventListener('change',()=>{if(leagueRows.length)renderSelectedPlayer(leagueRows)});
 async function loadLeague(){
  const type=$('dataType').value,season=$('season').value.trim(),team=$('teamFilter').value.trim().toUpperCase(),search=$('dataSearch').value.trim().toLowerCase();
  $('apiStatus').textContent='LOADING…';$('leagueBody').innerHTML='<tr><td><div class="empty">Downloading official-source community datasets…</div></td></tr>';
@@ -59,9 +75,10 @@ async function loadLeague(){
    data=await getLeagueCSV('team-'+season,RELEASE+'stats_team/stats_team_week_'+season+'.csv');
   }else{
    data=await getLeagueCSV('player-stats-'+season,RELEASE+'stats_player/stats_player_week_'+season+'.csv');
-   const groups={passing:['player_display_name','player_name','position','recent_team','season','week','opponent_team','completions','attempts','passing_yards','passing_tds','interceptions','sacks_sacked'],rushing:['player_display_name','player_name','position','recent_team','season','week','opponent_team','carries','rushing_yards','rushing_tds'],receiving:['player_display_name','player_name','position','recent_team','season','week','opponent_team','targets','receptions','receiving_yards','receiving_tds']};
+   const groups={passing:['player_display_name','player_name','position','team','season','week','opponent_team','completions','attempts','passing_yards','passing_tds','passing_interceptions','sacks_suffered','passing_epa'],rushing:['player_display_name','player_name','position','team','season','week','opponent_team','carries','rushing_yards','rushing_tds','rushing_epa'],receiving:['player_display_name','player_name','position','team','season','week','opponent_team','targets','receptions','receiving_yards','receiving_tds','receiving_epa']};
    const allowed=groups[type];data=data.map(r=>Object.fromEntries(allowed.filter(k=>k in r).map(k=>[k,r[k]])));
   }
+  if(type==='passing')renderSelectedPlayer(data);
   if(team)data=data.filter(r=>Object.entries(r).some(([k,v])=>/team|abbr/i.test(k)&&String(v).toUpperCase()===team));
   if(search)data=data.filter(r=>Object.entries(r).some(([k,v])=>/name|player|team|full_name/i.test(k)&&String(v).toLowerCase().includes(search)));
   leagueRows=data;leagueTotal=data.length;leaguePage=0;renderLeague();
