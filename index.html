@@ -41,8 +41,20 @@ function parseLeagueCSV(text){
 }
 async function getLeagueCSV(key,url){
  if(leagueCache[key])return leagueCache[key];
- const res=await fetch(url);if(!res.ok)throw Error('NFL data download failed (HTTP '+res.status+').');
- const data=parseLeagueCSV(await res.text());leagueCache[key]=data;return data;
+ let lastError;
+ // Try the release URL, then its canonical browser-download URL without a cached redirect.
+ for(const target of [url,url+(url.includes('?')?'&':'?')+'download=1']){
+  try{
+   const res=await fetch(target,{mode:'cors',cache:'no-store'});
+   if(!res.ok)throw Error('HTTP '+res.status);
+   const body=await res.text();
+   if(!body||body.trimStart().startsWith('<'))throw Error('The data host returned a web page instead of CSV.');
+   const data=parseLeagueCSV(body);
+   if(!data.length)throw Error('The CSV contained no records.');
+   leagueCache[key]=data;return data;
+  }catch(err){lastError=err;}
+ }
+ throw Error('NFL data could not be loaded. '+(lastError?.message||'Check the connection and retry.'));
 }
 function filterSeason(rows,season){return rows.filter(r=>String(r.season??r.season_year??'')===String(season))}
 function renderSelectedPlayer(source){
@@ -75,7 +87,7 @@ async function loadPlayerDirectory(){
 }
 async function loadLeague(){
  const type=$('dataType').value,season=$('season').value.trim(),team=$('teamFilter').value.trim().toUpperCase(),search=$('dataSearch').value.trim().toLowerCase();
- $('apiStatus').textContent='LOADING…';$('leagueBody').innerHTML='<tr><td><div class="empty">Downloading official-source community datasets…</div></td></tr>';
+ $('apiStatus').textContent='LOADING…';$('leagueBody').innerHTML='<tr><td><div class="empty">Connecting to the NFL statistics data source…</div></td></tr>';
  try{
   let data=[];
   if(type==='players'){
@@ -94,11 +106,11 @@ async function loadLeague(){
   if(team)data=data.filter(r=>Object.entries(r).some(([k,v])=>/team|abbr/i.test(k)&&String(v).toUpperCase()===team));
   if(search)data=data.filter(r=>Object.entries(r).some(([k,v])=>/name|player|team|full_name/i.test(k)&&String(v).toLowerCase().includes(search)));
   leagueRows=data;leagueTotal=data.length;leaguePage=0;renderLeague();
-  $('apiStatus').textContent='DATA LOADED';$('pageInfo').textContent='Page 1 · '+Math.min(100,leagueTotal)+' of '+leagueTotal+' records';
+  $('apiStatus').textContent='DATA LOADED';$('pageInfo').textContent='Page 1 · '+Math.min(100,leagueTotal)+' of '+leagueTotal+' records · '+season+' season';
  }catch(err){
   $('apiStatus').textContent='DATA UNAVAILABLE';$('leagueHead').innerHTML='';
   $('leagueBody').innerHTML='<tr><td><div class="empty">Could not download this NFL dataset: '+esc(err.message)+'. Check your connection or choose another season.</div></td></tr>';
-  $('pageInfo').textContent='Data source: nflverse GitHub releases';
+  $('pageInfo').textContent='Tap Load data to retry. Data source: nflverse public releases.';
  }
 }
 function renderLeague(){
