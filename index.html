@@ -53,7 +53,7 @@ async function loadLeague(){
   if(type==='players'){
    data=await getLeagueCSV('players',RELEASE+'players/players.csv');
   }else if(type==='games'){
-   data=await getLeagueCSV('schedules',RELEASE+'schedules/schedules.csv');
+   data=await getLeagueCSV('schedules',RELEASE+'schedules/games.csv');
    data=filterSeason(data,season);
   }else if(type==='team'){
    data=await getLeagueCSV('team-'+season,RELEASE+'stats_team/stats_team_week_'+season+'.csv');
