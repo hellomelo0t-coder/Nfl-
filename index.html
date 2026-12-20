@@ -7,7 +7,7 @@
 <section class="section card"><h2>Recent game trend <span class="sub">· latest 10 games</span></h2><div class="chartbox"><canvas id="chart"></canvas></div><div class="note" id="chartNote">Import a real game-log CSV. The app starts empty rather than showing invented statistics.</div></section>
 <section class="section card"><h2>Game log</h2><div class="tablewrap"><table><thead><tr><th>Date</th><th>Opponent</th><th>Pass YDS</th><th>Pass TD</th><th>Comp</th><th>Att</th><th>INT</th><th>Rush YDS</th></tr></thead><tbody id="logs"><tr><td colspan="8"><div class="empty">No game data yet.</div></td></tr></tbody></table></div></section>
 <section class="section card" id="leagueData"><h2>Full NFL data explorer <span class="sub">· league-wide players, teams and games</span></h2>
-<div class="toolbar"><label>Data</label><select id="dataType"><option value="players">Players</option><option value="passing">Passing stats</option><option value="rushing">Rushing stats</option><option value="receiving">Receiving stats</option><option value="games">Games & results</option><option value="team">Team stats</option></select><label>Season</label><input id="season" type="number" value="2026" min="1999" max="2100" style="width:100px"><label>Team</label><input id="teamFilter" placeholder="All teams (e.g. GB)" maxlength="3" style="width:120px"><label>Search player</label><input id="dataSearch" placeholder="Player name" style="min-width:140px;flex:1"><button class="primary" id="loadLeague">Load data</button></div>
+<div class="toolbar"><label>Data</label><select id="dataType"><option value="players">Players</option><option value="passing" selected>Passing stats</option><option value="rushing">Rushing stats</option><option value="receiving">Receiving stats</option><option value="games">Games & results</option><option value="team">Team stats</option></select><label>Season</label><input id="season" type="number" value="2026" min="1999" max="2100" style="width:100px"><label>Team</label><input id="teamFilter" placeholder="All teams (e.g. GB)" maxlength="3" style="width:120px"><label>Search player</label><input id="dataSearch" placeholder="Player name" style="min-width:140px;flex:1"><button class="primary" id="loadLeague">Load data</button></div>
 <div class="toolbar"><button id="prevPage">Previous</button><span class="sub" id="pageInfo">Page 1</span><button id="nextPage">Next</button><span class="pill" id="apiStatus">NOT LOADED</span></div>
 <div class="tablewrap"><table><thead id="leagueHead"></thead><tbody id="leagueBody"><tr><td><div class="empty">Choose a category and tap Load data.</div></td></tr></tbody></table></div>
 <div class="note">Public nflverse-backed community data. Historical play-by-play coverage begins in 1999; game results extend further back. Refresh timing and available fields vary. This is not an official NFL feed.</div></section>
@@ -62,7 +62,7 @@ async function loadLeague(){
    const groups={passing:['player_display_name','player_name','position','recent_team','season','week','opponent_team','completions','attempts','passing_yards','passing_tds','interceptions','sacks_sacked'],rushing:['player_display_name','player_name','position','recent_team','season','week','opponent_team','carries','rushing_yards','rushing_tds'],receiving:['player_display_name','player_name','position','recent_team','season','week','opponent_team','targets','receptions','receiving_yards','receiving_tds']};
    const allowed=groups[type];data=data.map(r=>Object.fromEntries(allowed.filter(k=>k in r).map(k=>[k,r[k]])));
   }
-  if(team)data=data.filter(r=>Object.entries(r).some(([k,v])=>/team/i.test(k)&&String(v).toUpperCase()===team));
+  if(team)data=data.filter(r=>Object.entries(r).some(([k,v])=>/team|abbr/i.test(k)&&String(v).toUpperCase()===team));
   if(search)data=data.filter(r=>Object.entries(r).some(([k,v])=>/name|player|team|full_name/i.test(k)&&String(v).toLowerCase().includes(search)));
   leagueRows=data;leagueTotal=data.length;leaguePage=0;renderLeague();
   $('apiStatus').textContent='DATA LOADED';$('pageInfo').textContent='Page 1 · '+Math.min(100,leagueTotal)+' of '+leagueTotal+' records';
@@ -84,4 +84,6 @@ $('prevPage').onclick=()=>{if(leaguePage>0){leaguePage--;renderLeague()}};
 $('nextPage').onclick=()=>{if((leaguePage+1)*100<leagueTotal){leaguePage++;renderLeague()}};
 
 render();
+// Load current-season passing data automatically so the app opens with real NFL records.
+loadLeague();
 </script></body></html>
