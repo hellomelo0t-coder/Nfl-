@@ -23,27 +23,65 @@ function render(){$('games').textContent=rows.length;$('avgPass').textContent=me
 $('import').onclick=async()=>{try{if(!$('csv').files[0])throw Error('Choose a CSV file first.');rows=parseCSV(await $('csv').files[0].text());render();$('message').textContent='Imported '+rows.length+' game records.'}catch(e){$('message').textContent=e.message}};
 $('clear').onclick=()=>{rows=[];$('csv').value='';$('message').textContent='Data cleared.';render()};$('metric').onchange=draw;window.onresize=draw;
 $('template').onclick=()=>{let blob=new Blob([fields.join(',')+'\n2026-09-10,CHI,230,2,19,28,1,12\n'],{type:'text/csv'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='nfl-game-log-template.csv';a.click();URL.revokeObjectURL(a.href)};
-const NFL_API='https://nfldata-api.br0wn.net/v1';let leagueRows=[],leaguePage=0,leagueTotal=0;
-const leagueEndpoints={players:'players',passing:'stats/passing',rushing:'stats/rushing',receiving:'stats/receiving',games:'games',team:'stats/team'};
-async function loadLeague(){
- const type=$('dataType').value,params=new URLSearchParams({limit:'100',offset:String(leaguePage*100)});
- const season=$('season').value.trim(),team=$('teamFilter').value.trim().toUpperCase(),search=$('dataSearch').value.trim();
- if(season)params.set('season',season);if(team)params.set('team',team);if(type==='players'&&search)params.set('name',search);
- $('apiStatus').textContent='LOADING…';$('leagueBody').innerHTML='<tr><td><div class="empty">Loading NFL data…</div></td></tr>';
- try{const res=await fetch(NFL_API+'/'+leagueEndpoints[type]+'?'+params,{headers:{Accept:'application/json'}});
- if(!res.ok)throw Error('Data service returned HTTP '+res.status);const payload=await res.json();
- leagueRows=Array.isArray(payload)?payload:(payload.data||payload.results||[]);leagueTotal=Number(payload.total??leagueRows.length);renderLeague();
- $('apiStatus').textContent='DATA LOADED';$('pageInfo').textContent='Page '+(leaguePage+1)+' · '+leagueRows.length+' rows · '+leagueTotal+' total';
- }catch(err){$('apiStatus').textContent='DATA UNAVAILABLE';$('leagueHead').innerHTML='';$('leagueBody').innerHTML='<tr><td><div class="empty">Could not load data: '+esc(err.message)+'. Try again later.</div></td></tr>';$('pageInfo').textContent='Page '+(leaguePage+1)}
+
+const RELEASE='https://github.com/nflverse/nflverse-data/releases/download/';
+let leagueRows=[],leaguePage=0,leagueTotal=0,leagueCache={};
+function parseLeagueCSV(text){
+ const lines=[];let row=[],field='',quoted=false;
+ for(let i=0;i<text.length;i++){const ch=text[i],next=text[i+1];
+  if(ch==='"'&&quoted&&next==='"'){field+='"';i++}
+  else if(ch==='"')quoted=!quoted;
+  else if(ch===','&&!quoted){row.push(field);field=''}
+  else if((ch==='\n'||ch==='\r')&&!quoted){if(ch==='\r'&&next==='\n')i++;row.push(field);if(row.some(v=>v!==''))lines.push(row);row=[];field=''}
+  else field+=ch;
+ }
+ row.push(field);if(row.some(v=>v!==''))lines.push(row);
+ const headers=lines.shift().map(v=>v.trim());
+ return lines.map(c=>Object.fromEntries(headers.map((h,i)=>[h,c[i]??''])));
 }
-function renderLeague(){if(!leagueRows.length){$('leagueHead').innerHTML='';$('leagueBody').innerHTML='<tr><td><div class="empty">No records found for these filters.</div></td></tr>';return}
- const keys=Object.keys(leagueRows[0]).filter(k=>!['id','_id'].includes(k)).slice(0,12);
+async function getLeagueCSV(key,url){
+ if(leagueCache[key])return leagueCache[key];
+ const res=await fetch(url);if(!res.ok)throw Error('NFL data download failed (HTTP '+res.status+').');
+ const data=parseLeagueCSV(await res.text());leagueCache[key]=data;return data;
+}
+function filterSeason(rows,season){return rows.filter(r=>String(r.season??r.season_year??'')===String(season))}
+async function loadLeague(){
+ const type=$('dataType').value,season=$('season').value.trim(),team=$('teamFilter').value.trim().toUpperCase(),search=$('dataSearch').value.trim().toLowerCase();
+ $('apiStatus').textContent='LOADING…';$('leagueBody').innerHTML='<tr><td><div class="empty">Downloading official-source community datasets…</div></td></tr>';
+ try{
+  let data=[];
+  if(type==='players'){
+   data=await getLeagueCSV('players',RELEASE+'players/players.csv');
+  }else if(type==='games'){
+   data=await getLeagueCSV('schedules',RELEASE+'schedules/schedules.csv');
+   data=filterSeason(data,season);
+  }else if(type==='team'){
+   data=await getLeagueCSV('team-'+season,RELEASE+'stats_team/stats_team_week_'+season+'.csv');
+  }else{
+   data=await getLeagueCSV('player-stats-'+season,RELEASE+'stats_player/stats_player_week_'+season+'.csv');
+   const groups={passing:['player_display_name','player_name','position','recent_team','season','week','opponent_team','completions','attempts','passing_yards','passing_tds','interceptions','sacks_sacked'],rushing:['player_display_name','player_name','position','recent_team','season','week','opponent_team','carries','rushing_yards','rushing_tds'],receiving:['player_display_name','player_name','position','recent_team','season','week','opponent_team','targets','receptions','receiving_yards','receiving_tds']};
+   const allowed=groups[type];data=data.map(r=>Object.fromEntries(allowed.filter(k=>k in r).map(k=>[k,r[k]])));
+  }
+  if(team)data=data.filter(r=>Object.entries(r).some(([k,v])=>/team/i.test(k)&&String(v).toUpperCase()===team));
+  if(search)data=data.filter(r=>Object.entries(r).some(([k,v])=>/name|player|team|full_name/i.test(k)&&String(v).toLowerCase().includes(search)));
+  leagueRows=data;leagueTotal=data.length;leaguePage=0;renderLeague();
+  $('apiStatus').textContent='DATA LOADED';$('pageInfo').textContent='Page 1 · '+Math.min(100,leagueTotal)+' of '+leagueTotal+' records';
+ }catch(err){
+  $('apiStatus').textContent='DATA UNAVAILABLE';$('leagueHead').innerHTML='';
+  $('leagueBody').innerHTML='<tr><td><div class="empty">Could not download this NFL dataset: '+esc(err.message)+'. Check your connection or choose another season.</div></td></tr>';
+  $('pageInfo').textContent='Data source: nflverse GitHub releases';
+ }
+}
+function renderLeague(){
+ if(!leagueRows.length){$('leagueHead').innerHTML='';$('leagueBody').innerHTML='<tr><td><div class="empty">No records found for these filters.</div></td></tr>';return}
+ const page=leagueRows.slice(leaguePage*100,(leaguePage+1)*100),keys=Object.keys(leagueRows[0]).slice(0,14);
  $('leagueHead').innerHTML='<tr>'+keys.map(k=>'<th>'+esc(k.replaceAll('_',' '))+'</th>').join('')+'</tr>';
- $('leagueBody').innerHTML=leagueRows.map(r=>'<tr>'+keys.map(k=>{let v=r[k];if(v&&typeof v==='object')v=JSON.stringify(v);return '<td>'+esc(v??'—')+'</td>'}).join('')+'</tr>').join('');
+ $('leagueBody').innerHTML=page.map(r=>'<tr>'+keys.map(k=>'<td>'+esc(r[k]??'—')+'</td>').join('')+'</tr>').join('');
+ $('pageInfo').textContent='Page '+(leaguePage+1)+' · '+page.length+' of '+leagueTotal+' records';
 }
 $('loadLeague').onclick=()=>{leaguePage=0;loadLeague()};
-$('prevPage').onclick=()=>{if(leaguePage>0){leaguePage--;loadLeague()}};
-$('nextPage').onclick=()=>{if((leaguePage+1)*100<leagueTotal){leaguePage++;loadLeague()}};
+$('prevPage').onclick=()=>{if(leaguePage>0){leaguePage--;renderLeague()}};
+$('nextPage').onclick=()=>{if((leaguePage+1)*100<leagueTotal){leaguePage++;renderLeague()}};
 
 render();
 </script></body></html>
