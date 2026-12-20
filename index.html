@@ -14,7 +14,7 @@
 <section class="section card"><h2>Import player game data</h2><p class="sub">Optional: upload a custom CSV. Required columns are date, opponent, pass_yds, pass_td, pass_cmp, pass_att, interceptions, rush_yds. Optional: rush_td, rec_yds, rec_td, receptions, targets.</p><div class="upload"><input type="file" id="csv" accept=".csv,text/csv"><button class="primary" id="import">Import CSV</button><button id="template">Download CSV template</button><button id="clear">Clear data</button></div><div class="note">Required headers: date, opponent, pass_yds, pass_td, pass_cmp, pass_att, interceptions, rush_yds. Optional columns: rush_td, rec_yds, rec_td, receptions, targets.</div><div class="note" id="message" role="status"></div></section>
 <div class="note">NFL statistics are loaded from the public nflverse data releases. Player game logs and averages populate automatically when the passing dataset is loaded. CSV import remains available for custom data.</div></main>
 <script>
-const $=id=>document.getElementById(id);let rows=[];const requiredFields=['date','opponent','pass_yds','pass_td','pass_cmp','pass_att','interceptions','rush_yds'];const fields=[...requiredFields,'rush_td','rec_yds','rec_td','receptions','targets'];
+const $=id=>document.getElementById(id);let rows=[];$('season').min=String(new Date().getUTCFullYear()-4);$('season').max=String(new Date().getUTCFullYear());const requiredFields=['date','opponent','pass_yds','pass_td','pass_cmp','pass_att','interceptions','rush_yds'];const fields=[...requiredFields,'rush_td','rec_yds','rec_td','receptions','targets'];
 function parseCSV(s){let lines=s.trim().split(/\r?\n/);if(lines.length<2)throw Error('CSV needs a header and at least one game.');let h=lines.shift().split(',').map(x=>x.trim().toLowerCase());for(let f of requiredFields)if(!h.includes(f))throw Error('Missing column: '+f);return lines.map(line=>{let c=line.split(','),o={};h.forEach((k,i)=>o[k]=(c[i]||'').trim());fields.slice(2).forEach(k=>{o[k]=Number(o[k]||0);if(!Number.isFinite(o[k]))throw Error('Invalid number in '+k)});return o}).sort((a,b)=>a.date.localeCompare(b.date))}
 function mean(k){return rows.length?(rows.reduce((s,r)=>s+(Number(r[k])||0),0)/rows.length).toFixed(1):'—'}
 function esc(v){return String(v??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
@@ -101,10 +101,11 @@ async function loadLeague(){
    data=await getLeagueCSV('team-'+season,DATA_BASE+'stats_team_week_'+season+'.csv');
   }else{
    data=await getLeagueCSV('player-stats-'+season,DATA_BASE+'stats_player_week_'+season+'.csv');
+   playerStatsRows=data;
+   renderSelectedPlayer(data);
    const groups={passing:['player_display_name','player_name','position','team','season','week','season_type','opponent_team','completions','attempts','passing_yards','passing_tds','passing_interceptions','sacks_suffered','passing_epa','rushing_yards','rushing_tds','rushing_epa','receiving_yards','receiving_tds','receptions','targets','receiving_epa'],rushing:['player_display_name','player_name','position','team','season','week','opponent_team','carries','rushing_yards','rushing_tds','rushing_epa'],receiving:['player_display_name','player_name','position','team','season','week','opponent_team','targets','receptions','receiving_yards','receiving_tds','receiving_epa']};
    const allowed=groups[type];data=data.map(r=>Object.fromEntries(allowed.filter(k=>k in r).map(k=>[k,r[k]])));
   }
-  if(type==='passing'){playerStatsRows=data;renderSelectedPlayer(data);}
   if(team)data=data.filter(r=>Object.entries(r).some(([k,v])=>/team|abbr/i.test(k)&&String(v).toUpperCase()===team));
   if(search)data=data.filter(r=>Object.entries(r).some(([k,v])=>/name|player|team|full_name/i.test(k)&&String(v).toLowerCase().includes(search)));
   leagueRows=data;leagueTotal=data.length;leaguePage=0;renderLeague();
