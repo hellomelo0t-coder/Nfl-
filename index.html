@@ -6,6 +6,11 @@
 <div class="grid"><div class="card metric"><label>Games loaded</label><strong id="games">0</strong></div><div class="card metric"><label>Avg passing yards</label><strong id="avgPass">—</strong></div><div class="card metric"><label>Avg passing TD</label><strong id="avgTd">—</strong></div><div class="card metric"><label>Avg interceptions</label><strong id="avgInt">—</strong></div></div>
 <section class="section card"><h2>Recent game trend <span class="sub">· latest 10 games</span></h2><div class="chartbox"><canvas id="chart"></canvas></div><div class="note" id="chartNote">Import a real game-log CSV. The app starts empty rather than showing invented statistics.</div></section>
 <section class="section card"><h2>Game log</h2><div class="tablewrap"><table><thead><tr><th>Date</th><th>Opponent</th><th>Pass YDS</th><th>Pass TD</th><th>Comp</th><th>Att</th><th>INT</th><th>Rush YDS</th></tr></thead><tbody id="logs"><tr><td colspan="8"><div class="empty">No game data yet.</div></td></tr></tbody></table></div></section>
+<section class="section card" id="leagueData"><h2>Full NFL data explorer <span class="sub">· league-wide players, teams and games</span></h2>
+<div class="toolbar"><label>Data</label><select id="dataType"><option value="players">Players</option><option value="passing">Passing stats</option><option value="rushing">Rushing stats</option><option value="receiving">Receiving stats</option><option value="games">Games & results</option><option value="team">Team stats</option></select><label>Season</label><input id="season" type="number" value="2026" min="1999" max="2100" style="width:100px"><label>Team</label><input id="teamFilter" placeholder="All teams (e.g. GB)" maxlength="3" style="width:120px"><label>Search player</label><input id="dataSearch" placeholder="Player name" style="min-width:140px;flex:1"><button class="primary" id="loadLeague">Load data</button></div>
+<div class="toolbar"><button id="prevPage">Previous</button><span class="sub" id="pageInfo">Page 1</span><button id="nextPage">Next</button><span class="pill" id="apiStatus">NOT LOADED</span></div>
+<div class="tablewrap"><table><thead id="leagueHead"></thead><tbody id="leagueBody"><tr><td><div class="empty">Choose a category and tap Load data.</div></td></tr></tbody></table></div>
+<div class="note">Public nflverse-backed community data. Historical play-by-play coverage begins in 1999; game results extend further back. Refresh timing and available fields vary. This is not an official NFL feed.</div></section>
 <section class="section card"><h2>Import player game data</h2><p class="sub">Upload a CSV with one row per game. Calculations and graphs run locally in your browser.</p><div class="upload"><input type="file" id="csv" accept=".csv,text/csv"><button class="primary" id="import">Import CSV</button><button id="template">Download CSV template</button><button id="clear">Clear data</button></div><div class="note">Required headers: date, opponent, pass_yds, pass_td, pass_cmp, pass_att, interceptions, rush_yds. Optional: player. Example row: 2026-09-10,CHI,230,2,19,28,1,12</div><div class="note" id="message" role="status"></div></section>
 <div class="note">Analytics only. Data must be supplied through CSV; this version does not claim a live Yahoo Sports or NFL feed and does not generate betting picks.</div></main>
 <script>
@@ -17,5 +22,28 @@ function draw(){let c=$('chart'),d=devicePixelRatio||1,w=c.clientWidth,h=c.clien
 function render(){$('games').textContent=rows.length;$('avgPass').textContent=mean('pass_yds');$('avgTd').textContent=mean('pass_td');$('avgInt').textContent=mean('interceptions');$('badge').textContent=rows.length+' GAMES LOADED';$('logs').innerHTML=rows.slice().reverse().map(r=>'<tr>'+[r.date,r.opponent,r.pass_yds,r.pass_td,r.pass_cmp,r.pass_att,r.interceptions,r.rush_yds].map(v=>'<td>'+esc(v)+'</td>').join('')+'</tr>').join('')||'<tr><td colspan="8"><div class="empty">No game data yet.</div></td></tr>';$('chartNote').textContent=rows.length?'Showing '+Math.min(10,rows.length)+' latest imported games for '+$('player').value+'.':'Import a real game-log CSV. No statistics are fabricated.';draw()}
 $('import').onclick=async()=>{try{if(!$('csv').files[0])throw Error('Choose a CSV file first.');rows=parseCSV(await $('csv').files[0].text());render();$('message').textContent='Imported '+rows.length+' game records.'}catch(e){$('message').textContent=e.message}};
 $('clear').onclick=()=>{rows=[];$('csv').value='';$('message').textContent='Data cleared.';render()};$('metric').onchange=draw;window.onresize=draw;
-$('template').onclick=()=>{let blob=new Blob([fields.join(',')+'\n2026-09-10,CHI,230,2,19,28,1,12\n'],{type:'text/csv'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='nfl-game-log-template.csv';a.click();URL.revokeObjectURL(a.href)};render();
+$('template').onclick=()=>{let blob=new Blob([fields.join(',')+'\n2026-09-10,CHI,230,2,19,28,1,12\n'],{type:'text/csv'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='nfl-game-log-template.csv';a.click();URL.revokeObjectURL(a.href)};
+const NFL_API='https://nfldata-api.br0wn.net/v1';let leagueRows=[],leaguePage=0,leagueTotal=0;
+const leagueEndpoints={players:'players',passing:'stats/passing',rushing:'stats/rushing',receiving:'stats/receiving',games:'games',team:'stats/team'};
+async function loadLeague(){
+ const type=$('dataType').value,params=new URLSearchParams({limit:'100',offset:String(leaguePage*100)});
+ const season=$('season').value.trim(),team=$('teamFilter').value.trim().toUpperCase(),search=$('dataSearch').value.trim();
+ if(season)params.set('season',season);if(team)params.set('team',team);if(type==='players'&&search)params.set('name',search);
+ $('apiStatus').textContent='LOADING…';$('leagueBody').innerHTML='<tr><td><div class="empty">Loading NFL data…</div></td></tr>';
+ try{const res=await fetch(NFL_API+'/'+leagueEndpoints[type]+'?'+params,{headers:{Accept:'application/json'}});
+ if(!res.ok)throw Error('Data service returned HTTP '+res.status);const payload=await res.json();
+ leagueRows=Array.isArray(payload)?payload:(payload.data||payload.results||[]);leagueTotal=Number(payload.total??leagueRows.length);renderLeague();
+ $('apiStatus').textContent='DATA LOADED';$('pageInfo').textContent='Page '+(leaguePage+1)+' · '+leagueRows.length+' rows · '+leagueTotal+' total';
+ }catch(err){$('apiStatus').textContent='DATA UNAVAILABLE';$('leagueHead').innerHTML='';$('leagueBody').innerHTML='<tr><td><div class="empty">Could not load data: '+esc(err.message)+'. Try again later.</div></td></tr>';$('pageInfo').textContent='Page '+(leaguePage+1)}
+}
+function renderLeague(){if(!leagueRows.length){$('leagueHead').innerHTML='';$('leagueBody').innerHTML='<tr><td><div class="empty">No records found for these filters.</div></td></tr>';return}
+ const keys=Object.keys(leagueRows[0]).filter(k=>!['id','_id'].includes(k)).slice(0,12);
+ $('leagueHead').innerHTML='<tr>'+keys.map(k=>'<th>'+esc(k.replaceAll('_',' '))+'</th>').join('')+'</tr>';
+ $('leagueBody').innerHTML=leagueRows.map(r=>'<tr>'+keys.map(k=>{let v=r[k];if(v&&typeof v==='object')v=JSON.stringify(v);return '<td>'+esc(v??'—')+'</td>'}).join('')+'</tr>').join('');
+}
+$('loadLeague').onclick=()=>{leaguePage=0;loadLeague()};
+$('prevPage').onclick=()=>{if(leaguePage>0){leaguePage--;loadLeague()}};
+$('nextPage').onclick=()=>{if((leaguePage+1)*100<leagueTotal){leaguePage++;loadLeague()}};
+
+render();
 </script></body></html>
