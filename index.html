@@ -2,7 +2,7 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#101820"><title>NFL Player Analytics</title><style>
 :root{color-scheme:dark;--bg:#0b1118;--panel:#131e29;--panel2:#192735;--line:#293b4c;--muted:#9aabba;--text:#edf4f8;--accent:#72d5ad}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,Arial}header{padding:22px clamp(16px,4vw,48px);border-bottom:1px solid var(--line)}h1{font-size:23px;margin:0}h1 span{color:var(--accent)}.sub,.note{color:var(--muted);font-size:12px}.wrap{max-width:1150px;margin:auto;padding:24px clamp(14px,3vw,32px)}.toolbar,.upload{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:18px}select,input,button{background:var(--panel2);border:1px solid var(--line);border-radius:9px;color:var(--text);padding:10px 12px;font:inherit}button{cursor:pointer}button.primary{background:var(--accent);color:#07130e;border:0;font-weight:700}.pill{border:1px solid var(--line);border-radius:99px;padding:4px 9px;font-size:11px;color:var(--accent)}.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;min-width:0}.metric label{display:block;color:var(--muted);font-size:12px}.metric strong{font-size:27px;display:block;margin-top:6px}.section{margin-top:20px}.section h2{font-size:16px;margin:0 0 12px}.chartbox{height:245px}.chartbox canvas{width:100%;height:100%}.tablewrap{overflow:auto}table{border-collapse:collapse;width:100%;font-size:13px;white-space:nowrap}th,td{text-align:left;padding:11px 12px;border-bottom:1px solid var(--line)}th{color:var(--muted)}.empty{padding:22px;color:var(--muted);text-align:center;border:1px dashed var(--line);border-radius:10px}.note{margin-top:10px}@media(max-width:760px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.metric strong{font-size:23px}}
 </style></head><body><header><h1>NFL <span>PLAYER ANALYTICS</span></h1><div class="sub">Player performance · game logs · averages · trends</div></header><main class="wrap">
-<div class="toolbar"><label>Player</label><input id="player" value="Jordan Love" aria-label="Player name"><label>Chart</label><select id="metric"><option value="pass_yds">Passing yards</option><option value="pass_td">Passing TD</option><option value="pass_cmp">Completions</option><option value="pass_att">Attempts</option><option value="interceptions">Interceptions</option><option value="rush_yds">Rushing yards</option></select><span class="pill" id="badge">NO DATA LOADED</span></div>
+<div class="toolbar"><label>Player</label><input id="player" value="Jordan Love" aria-label="Player name" list="playerOptions" placeholder="Search any NFL player" autocomplete="off"><datalist id="playerOptions"></datalist><span class="pill" id="playerDirectoryStatus">Loading player list…</span><label>Chart</label><select id="metric"><option value="pass_yds">Passing yards</option><option value="pass_td">Passing TD</option><option value="pass_cmp">Completions</option><option value="pass_att">Attempts</option><option value="interceptions">Interceptions</option><option value="rush_yds">Rushing yards</option></select><span class="pill" id="badge">NO DATA LOADED</span></div>
 <div class="grid"><div class="card metric"><label>Games loaded</label><strong id="games">0</strong></div><div class="card metric"><label>Avg passing yards</label><strong id="avgPass">—</strong></div><div class="card metric"><label>Avg passing TD</label><strong id="avgTd">—</strong></div><div class="card metric"><label>Avg interceptions</label><strong id="avgInt">—</strong></div></div>
 <section class="section card"><h2>Recent game trend <span class="sub">· latest 10 games</span></h2><div class="chartbox"><canvas id="chart"></canvas></div><div class="note" id="chartNote">Import a real game-log CSV. The app starts empty rather than showing invented statistics.</div></section>
 <section class="section card"><h2>Game log</h2><div class="tablewrap"><table><thead><tr><th>Date</th><th>Opponent</th><th>Pass YDS</th><th>Pass TD</th><th>Comp</th><th>Att</th><th>INT</th><th>Rush YDS</th></tr></thead><tbody id="logs"><tr><td colspan="8"><div class="empty">No game data yet.</div></td></tr></tbody></table></div></section>
@@ -25,7 +25,7 @@ $('clear').onclick=()=>{rows=[];$('csv').value='';$('message').textContent='Data
 $('template').onclick=()=>{let blob=new Blob([fields.join(',')+'\n2026-09-10,CHI,230,2,19,28,1,12\n'],{type:'text/csv'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='nfl-game-log-template.csv';a.click();URL.revokeObjectURL(a.href)};
 
 const RELEASE='https://github.com/nflverse/nflverse-data/releases/download/';
-let leagueRows=[],leaguePage=0,leagueTotal=0,leagueCache={};
+let leagueRows=[],leaguePage=0,leagueTotal=0,leagueCache={},playerStatsRows=[],playerDirectory=[];
 function parseLeagueCSV(text){
  const lines=[];let row=[],field='',quoted=false;
  for(let i=0;i<text.length;i++){const ch=text[i],next=text[i+1];
@@ -60,7 +60,19 @@ function renderSelectedPlayer(source){
  $('chartNote').textContent=rows.length?'Showing '+rows.length+' latest NFL game records for '+(selected[0]?.player_display_name||$('player').value)+'.':'No matching player games in this season. Check spelling or change season.';
  $('badge').textContent=rows.length+' REAL GAMES';
 }
-$('player').addEventListener('change',()=>{if(leagueRows.length)renderSelectedPlayer(leagueRows)});
+$('player').addEventListener('change',()=>{if(playerStatsRows.length)renderSelectedPlayer(playerStatsRows)});
+async function loadPlayerDirectory(){
+ try{
+  const data=await getLeagueCSV('players',RELEASE+'players/players.csv');
+  playerDirectory=data;
+  const active=data.filter(p=>String(p.status||'').toUpperCase()==='ACT');
+  const rest=data.filter(p=>String(p.status||'').toUpperCase()!=='ACT');
+  const ordered=[...active,...rest];
+  $('playerOptions').innerHTML=ordered.map(p=>{const name=p.display_name||p.display_name_clean||p.full_name||[p.first_name,p.last_name].filter(Boolean).join(' ');return name?'<option value="'+esc(name)+'">'+esc([p.latest_team||p.team,p.position,p.status].filter(Boolean).join(' · '))+'</option>':''}).join('');
+  $('playerDirectoryStatus').textContent=ordered.length.toLocaleString()+' players loaded';
+  if(playerStatsRows.length)renderSelectedPlayer(playerStatsRows);
+ }catch(e){$('playerDirectoryStatus').textContent='Player list unavailable';}
+}
 async function loadLeague(){
  const type=$('dataType').value,season=$('season').value.trim(),team=$('teamFilter').value.trim().toUpperCase(),search=$('dataSearch').value.trim().toLowerCase();
  $('apiStatus').textContent='LOADING…';$('leagueBody').innerHTML='<tr><td><div class="empty">Downloading official-source community datasets…</div></td></tr>';
@@ -78,7 +90,7 @@ async function loadLeague(){
    const groups={passing:['player_display_name','player_name','position','team','season','week','opponent_team','completions','attempts','passing_yards','passing_tds','passing_interceptions','sacks_suffered','passing_epa'],rushing:['player_display_name','player_name','position','team','season','week','opponent_team','carries','rushing_yards','rushing_tds','rushing_epa'],receiving:['player_display_name','player_name','position','team','season','week','opponent_team','targets','receptions','receiving_yards','receiving_tds','receiving_epa']};
    const allowed=groups[type];data=data.map(r=>Object.fromEntries(allowed.filter(k=>k in r).map(k=>[k,r[k]])));
   }
-  if(type==='passing')renderSelectedPlayer(data);
+  if(type==='passing'){playerStatsRows=data;renderSelectedPlayer(data);}
   if(team)data=data.filter(r=>Object.entries(r).some(([k,v])=>/team|abbr/i.test(k)&&String(v).toUpperCase()===team));
   if(search)data=data.filter(r=>Object.entries(r).some(([k,v])=>/name|player|team|full_name/i.test(k)&&String(v).toLowerCase().includes(search)));
   leagueRows=data;leagueTotal=data.length;leaguePage=0;renderLeague();
@@ -101,6 +113,7 @@ $('prevPage').onclick=()=>{if(leaguePage>0){leaguePage--;renderLeague()}};
 $('nextPage').onclick=()=>{if((leaguePage+1)*100<leagueTotal){leaguePage++;renderLeague()}};
 
 render();
-// Load current-season passing data automatically so the app opens with real NFL records.
+// Load the complete NFL player directory and current-season passing stats automatically.
+loadPlayerDirectory();
 loadLeague();
 </script></body></html>
