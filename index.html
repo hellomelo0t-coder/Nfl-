@@ -101,7 +101,7 @@ async function loadLeague(){
    data=await getLeagueCSV('team-'+season,RELEASE+'stats_team/stats_team_week_'+season+'.csv');
   }else{
    data=await getLeagueCSV('player-stats-'+season,RELEASE+'stats_player/stats_player_week_'+season+'.csv');
-   const groups={passing:['player_display_name','player_name','position','team','season','week','opponent_team','completions','attempts','passing_yards','passing_tds','passing_interceptions','sacks_suffered','passing_epa'],rushing:['player_display_name','player_name','position','team','season','week','opponent_team','carries','rushing_yards','rushing_tds','rushing_epa'],receiving:['player_display_name','player_name','position','team','season','week','opponent_team','targets','receptions','receiving_yards','receiving_tds','receiving_epa']};
+   const groups={passing:['player_display_name','player_name','position','team','season','week','season_type','opponent_team','completions','attempts','passing_yards','passing_tds','passing_interceptions','sacks_suffered','passing_epa','rushing_yards','rushing_tds','rushing_epa','receiving_yards','receiving_tds','receptions','targets','receiving_epa'],rushing:['player_display_name','player_name','position','team','season','week','opponent_team','carries','rushing_yards','rushing_tds','rushing_epa'],receiving:['player_display_name','player_name','position','team','season','week','opponent_team','targets','receptions','receiving_yards','receiving_tds','receiving_epa']};
    const allowed=groups[type];data=data.map(r=>Object.fromEntries(allowed.filter(k=>k in r).map(k=>[k,r[k]])));
   }
   if(type==='passing'){playerStatsRows=data;renderSelectedPlayer(data);}
